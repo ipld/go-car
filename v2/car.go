@@ -123,14 +123,19 @@ func (h Header) WithIndexPadding(padding uint64) Header {
 // The Data offset is calculated as the sum of PragmaSize, HeaderSize and the given padding.
 // The call to this function also shifts the Header.IndexOffset forward by the given padding.
 func (h Header) WithDataPadding(padding uint64) Header {
-	h.DataOffset = PragmaSize + HeaderSize + padding
-	h.IndexOffset = h.IndexOffset + padding
+	newDataOffset := PragmaSize + HeaderSize + padding
+	if h.HasIndex() {
+		h.IndexOffset = h.IndexOffset - h.DataOffset + newDataOffset
+	}
+	h.DataOffset = newDataOffset
 	return h
 }
 
 func (h Header) WithDataSize(size uint64) Header {
+	if h.HasIndex() {
+		h.IndexOffset = h.IndexOffset - h.DataSize + size
+	}
 	h.DataSize = size
-	h.IndexOffset = size + h.IndexOffset
 	return h
 }
 
