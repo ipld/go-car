@@ -245,3 +245,22 @@ func TestCharacteristics_StoreIdentityCIDs(t *testing.T) {
 	require.Equal(t, int64(16), read)
 	require.False(t, decodedSubjectAgain.IsFullyIndexed())
 }
+
+func TestHeaderWithDataSizeAndPaddingReplace(t *testing.T) {
+	// Replacing DataSize on an existing header should shift IndexOffset by the delta, not add twice.
+	h := carv2.NewHeader(100).WithDataSize(200)
+	require.Equal(t, uint64(200), h.DataSize)
+	require.Equal(t, uint64(carv2.PragmaSize+carv2.HeaderSize+200), h.IndexOffset)
+
+	// Calling WithDataPadding more than once should not double-count previous padding in IndexOffset.
+	h2 := carv2.NewHeader(100).WithDataPadding(10).WithDataPadding(20)
+	require.Equal(t, uint64(carv2.PragmaSize+carv2.HeaderSize+20), h2.DataOffset)
+	require.Equal(t, uint64(carv2.PragmaSize+carv2.HeaderSize+20+100), h2.IndexOffset)
+
+	// Updating DataSize or DataPadding on a header without an index must keep IndexOffset == 0.
+	noIdx := carv2.NewHeader(100)
+	noIdx.IndexOffset = 0
+	noIdx = noIdx.WithDataPadding(16).WithDataSize(250)
+	require.False(t, noIdx.HasIndex())
+	require.Equal(t, uint64(0), noIdx.IndexOffset)
+}
