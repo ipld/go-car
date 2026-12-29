@@ -3,6 +3,7 @@ package car_test
 import (
 	"bufio"
 	"bytes"
+	"crypto/sha3"
 	"io"
 	"os"
 	"testing"
@@ -14,6 +15,7 @@ import (
 	carv2 "github.com/ipld/go-car/v2"
 	"github.com/ipld/go-car/v2/index"
 	"github.com/ipld/go-car/v2/internal/carv1"
+	"github.com/ipld/go-car/v2/internal/carv1/util"
 	internalio "github.com/ipld/go-car/v2/internal/io"
 	"github.com/multiformats/go-multicodec"
 	"github.com/multiformats/go-multihash"
@@ -152,6 +154,40 @@ func TestGenerateIndex(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestGenerateIndex_DefaultMaxIndexCidSize(t *testing.T) {
+	var buf bytes.Buffer
+	require.NoError(t, carv1.WriteHeader(&carv1.CarHeader{Version: 1, Roots: []cid.Cid{}}, &buf))
+	offset := uint64(buf.Len())
+
+	// Identity CIDs are skipped by default. SHAKE lets us choose the digest length.
+	writeBlock := func(size int) cid.Cid {
+		t.Helper()
+		data := []byte("block")
+		// One byte each for the version, raw codec and hash code, plus two for the digest length.
+		digest := sha3.SumSHAKE256(data, size-5)
+		mh, err := multihash.Encode(digest, multihash.SHAKE_256)
+		require.NoError(t, err)
+		c := cid.NewCidV1(cid.Raw, mh)
+		require.Equal(t, size, c.ByteLen())
+		require.NoError(t, util.LdWrite(&buf, c.Bytes(), data))
+		return c
+	}
+
+	atLimit := writeBlock(carv2.DefaultMaxIndexCidSize)
+	idx, err := carv2.GenerateIndex(bytes.NewReader(buf.Bytes()))
+	require.NoError(t, err)
+	got, err := index.GetFirst(idx, atLimit)
+	require.NoError(t, err)
+	require.Equal(t, offset, got)
+
+	overLimit := writeBlock(carv2.DefaultMaxIndexCidSize + 1)
+	_, err = carv2.GenerateIndex(bytes.NewReader(buf.Bytes()))
+	require.Equal(t, &carv2.ErrCidTooLarge{
+		MaxSize:     carv2.DefaultMaxIndexCidSize,
+		CurrentSize: uint64(overLimit.ByteLen()),
+	}, err)
 }
 
 func TestMultihashIndexSortedConsistencyWithIndexSorted(t *testing.T) {
